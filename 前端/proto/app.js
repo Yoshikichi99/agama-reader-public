@@ -863,6 +863,8 @@
     var days = (AR.S.days && AR.S.days.items) || [];
     var q = days[dayIndex(days.length)] || { t: '', s: '', k: '' };
     var hi = heroOfDay();
+    // 出处行只留经名与经号：`[正聞本…/佛光本…]` 这类异本对号在阅读页里有，首页不必占宽度
+    var srcLine = String(q.s || '').replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
 
     var last = null;
     try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) { }
@@ -877,7 +879,12 @@
       '<div class="verse">' +
       '<div class="verse-tag">今日一句</div>' +
       '<p class="verse-q">' + esc(q.t) + '</p>' +
-      '<div class="verse-src">' + esc(q.s || '') + (q.k ? '　·　' + esc(q.k) : '') + '</div>' +
+      // 出处行：左经名＋经号，右端「讀此經」。链接与文字同一行，点击区用 ::after 撑开，不占高度
+      '<div class="verse-src">' +
+        '<span class="vt">' + esc(srcLine) + (q.k ? ' · ' + esc(q.k) : '') + '</span>' +
+        (q.k ? '<a class="verse-go" href="#/k/' + encodeURIComponent(q.k) + '?back=home">讀此經</a>' : '') +
+      '</div>' +
+      '</div>' +
       '</div>' +
 
       '<nav class="home-nav">' +
@@ -1147,8 +1154,18 @@
     return m ? +m[1] : 0;
   }
 
+  /* 源站把路径写进了经名：「相應部4相應9經/壽命經第一(魔相應/有偈篇/祇夜)」。
+     它和 h.path 重复，显示时去掉。判据：括号里至少两段 '/'——
+     「(1/2)」这种卷次标记必须留住（PAGE.Th/Ti 有 11 条靠它区分）。 */
+  function cleanTitle(t) {
+    return String(t == null ? '' : t).replace(/[（(]([^()（）]*)[）)]\s*$/, function (all, inner) {
+      return inner.split('/').length >= 3 ? '' : all;
+    });
+  }
+
   /* 「中阿含122經/瞻波經」→ 122 + 瞻波經；
      「相應部1相應1經/暴流經」→ 1.1 + 暴流經；
+     「相應部23相應23-33經/魔經等十一則」→ 23.23–33 + 魔經等十一則；
      「雜阿含1152經」→ 1152，無標題。 */
   function splitSuttaName(n, k) {
     var m, rg;
@@ -1167,25 +1184,40 @@
       var a = +rg[2], b = +rg[3];
       if (b >= a) return { num: a + '–' + b, title: '', count: b - a + 1 };
     }
+    /* 区间号：相應部23相應23-33經、增支部1集102-109經。
+       源站有的写成「相應部35相應 171-173經」，所以 相應/集/品 后面允许空格；
+       SN.45.4 的源站经名漏了「部」字（「相應45相應4經」），所以 相應部 的「部」可选。 */
+    if ((m = /^相應(?:部)?(\d+)相應\s*(\d+)\s*[-–~]\s*(\d+)經\/?(.*)$/.exec(n))) {
+      var p1 = +m[2], q1 = +m[3];
+      if (q1 >= p1) return { num: m[1] + '.' + p1 + '–' + q1, title: cleanTitle(m[4]), count: 1 };
+    }
+    if ((m = /^增支部(\d+)集\s*(\d+)\s*[-–~]\s*(\d+)經\/?(.*)$/.exec(n))) {
+      var p2 = +m[2], q2 = +m[3];
+      if (q2 >= p2) return { num: m[1] + '.' + p2 + '–' + q2, title: cleanTitle(m[4]), count: 1 };
+    }
+    if ((m = /^增壹阿含(\d+)品\s*(\d+)\s*[-–~]\s*(\d+)經\/?(.*)$/.exec(n))) {
+      var p3 = +m[2], q3 = +m[3];
+      if (q3 >= p3) return { num: m[1] + '.' + p3 + '–' + q3, title: cleanTitle(m[4]), count: 1 };
+    }
     // 品＋經两级编号的（增壹、增支部、相應部）
-    if ((m = /^增壹阿含(\d+)品(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: m[3], count: 1 };
-    if ((m = /^增支部(\d+)集(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: m[3], count: 1 };
-    if ((m = /^相應部(\d+)相應(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: m[3], count: 1 };
+    if ((m = /^增壹阿含(\d+)品(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: cleanTitle(m[3]), count: 1 };
+    if ((m = /^增支部(\d+)集(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: cleanTitle(m[3]), count: 1 };
+    if ((m = /^相應(?:部)?(\d+)相應(\d+)經\/?(.*)$/.exec(n))) return { num: m[1] + '.' + m[2], title: cleanTitle(m[3]), count: 1 };
     // 如是語／優陀那这类：OTHER.名前N經/題名
-    if ((m = /^OTHER\..+?(\d+)經\/?(.*)$/.exec(n))) return { num: m[1], title: m[2], count: 1 };
+    if ((m = /^OTHER\..+?(\d+)經\/?(.*)$/.exec(n))) return { num: m[1], title: cleanTitle(m[2]), count: 1 };
     // 中阿含56/彌醯經 —— 数字后面直接是「/」，没有「經」
-    if ((m = /^OTHER\..+?(\d+)\/(.*)$/.exec(n))) return { num: m[1], title: m[2], count: 1 };
+    if ((m = /^OTHER\..+?(\d+)\/(.*)$/.exec(n))) return { num: m[1], title: cleanTitle(m[2]), count: 1 };
     // 原站只有頁面、沒抽出經名的
     if ((m = /^PAGE\.[^/]*\/[A-Za-z]*(\d+)\.htm$/.exec(n))) return { num: m[1], title: '', count: 1 };
     // Th Th2 / Ap Ap56 这种「前綴 前綴數字」
     if ((m = /^([A-Za-z]+)\s+\1(\d+)$/.exec(n))) return { num: m[2], title: '', count: 1 };
     // 1.雙品 這类
-    if ((m = /^(\d+)\.(.*)$/.exec(n))) return { num: m[1], title: m[2], count: 1 };
+    if ((m = /^(\d+)\.(.*)$/.exec(n))) return { num: m[1], title: cleanTitle(m[2]), count: 1 };
     // 中阿含56/彌醯經（模块前缀已被剥掉的情况）
-    if ((m = /^(\D+?)(\d+)\/(.*)$/.exec(n))) return { num: m[2], title: m[3], count: 1 };
+    if ((m = /^(\D+?)(\d+)\/(.*)$/.exec(n))) return { num: m[2], title: cleanTitle(m[3]), count: 1 };
     // 雜阿含1152經 / 中阿含122經/瞻波經
-    if ((m = /^(\D+?)(\d+)經\/?(.*)$/.exec(n))) return { num: m[2], title: m[3], count: 1 };
-    return { num: '', title: n, count: 1 };
+    if ((m = /^(\D+?)(\d+)經\/?(.*)$/.exec(n))) return { num: m[2], title: cleanTitle(m[3]), count: 1 };
+    return { num: '', title: cleanTitle(n), count: 1 };
   }
 
   /* ---------- 异本（大正 / 正聞 / 佛光）----------
@@ -1372,6 +1404,24 @@
         : (modeM ? modeM[1] : (atKey ? (dirMode || 'num') : 'num'));
     dirMode = mode;
 
+    /* 雜阿含相應視圖（2026-12-13）：按「組內最小經號」正序——
+       會編的樹序與大正號不同序（婆羅門相應跨 88–1187），
+       所以五陰誦的羅陀(111) 原本排在婆羅門(88) 前面。
+       七事小标按維護者要求暫回滾（数据的 q 字段留着，等下一步方案）。 */
+    if (mode === 'shen' && series === 'SA') {
+      groups.forEach(function (g) {
+        var start = 0, hasXiu = false;
+        g.items.forEach(function (it) {
+          var n0 = itemNum(it);
+          if (n0 && (!start || n0 < start)) start = n0;
+          if (isXiuluo(it.k)) hasXiu = true;
+        });
+        g.start = start;
+        g.xiu = hasXiu;          // 该相應里有修多羅范围的经 → 标题前点一个小点
+      });
+      groups.sort(function (a, b) { return (a.start || 0) - (b.start || 0); });
+    }
+
     var tabs = '';
     if (!byGroupOnly && !onlyNum) {
       tabs = '<div class="mtabs">' +
@@ -1417,7 +1467,8 @@
       var body = groups.map(function (g, i) {
         return '<section class="sgroup" id="grp' + i + '">' +
           '<div class="sg-h"><span class="sn">' + esc(g.name || node.n) +
-          (g.top && g.top !== g.name ? '<em>' + esc(g.top) + '</em>' : '') + '</span>' +
+          (g.top && g.top !== g.name ? '<em>' + esc(g.top) + '</em>' : '') +
+          (g.xiu ? '<em>（七事修多羅）</em>' : '') + '</span>' +
           '<span class="ct">' + sumCount(g.items) + ' 經</span></div>' +
           '<div class="sgrid ' + cols + '">' +
           g.items.map(function (it) { return cellHTML(it, cols); }).join('') +
@@ -1447,6 +1498,38 @@
     if (atKey) locateCell(atKey, mode);
   }
 
+  /* ---------- 七事修多羅 · 修多羅（第一事）----------
+   * 维护者 2026-12-13 给的卷/经号范围，只作区分标记、不可点击。
+   * 完整表与例外见 文档\七事修多罗.md；力相應原稿误抄成 642–660，已更正为 661–703。
+   * 判定按「合页的首个经号」：SA.755.757 → 755 ∈ 道分范围。 */
+  var XIU_RANGES = [
+    [1, 32], [33, 58], [59, 87], [103, 110], [256, 272],       // 陰相應
+    [188, 229], [230, 255], [273, 282], [304, 342], [1164, 1177], // 入處相應
+    [283, 303], [343, 364], [365, 370],                        // 因緣相應
+    [371, 378],                                                // 食相應
+    [379, 406], [407, 443],                                    // 諦相應
+    [444, 454], [455, 465],                                    // 界相應
+    [466, 489],                                                // 受相應
+    [605, 639],                                                // 念處相應
+    [642, 660],                                                // 根相應
+    [661, 703],                                                // 力相應
+    [704, 747],                                                // 覺支相應
+    [748, 800],                                                // 道分相應
+    [801, 815],                                                // 安般相應
+    [816, 832],                                                // 學相應
+    [833, 860]                                                 // 不壞淨相應
+  ];
+
+  function isXiuluo(key) {
+    var m = /^SA\.(\d+)/.exec(String(key || ''));
+    if (!m) return false;
+    var n = +m[1];
+    for (var i = 0; i < XIU_RANGES.length; i++) {
+      if (n >= XIU_RANGES[i][0] && n <= XIU_RANGES[i][1]) return true;
+    }
+    return false;
+  }
+
   function cellHTML(it, cols) {
     var s = splitSuttaName(it.n, it.k);
     var num = shownNum(it);
@@ -1457,11 +1540,12 @@
     }
     // 从「巴利語原文」入口进来时，把来路带到经文页（那边巴利排在上面）
     var href = '#/k/' + encodeURIComponent(it.k) + (paliMode ? '?via=pali' : '');
+    var xiu = isXiuluo(it.k) ? ' xiu' : '';
     if (cols === 'cols2') {
-      return '<a class="scell" data-key="' + esc(it.k) + '" href="' + href + '">' +
+      return '<a class="scell' + xiu + '" data-key="' + esc(it.k) + '" href="' + href + '">' +
         '<b>' + esc(num) + '</b>' + (s.title ? '<span>' + esc(s.title) + '</span>' : '') + '</a>';
     }
-    return '<a class="scell" data-key="' + esc(it.k) + '" href="' + href + '"><b>' + esc(num) + '</b></a>';
+    return '<a class="scell' + xiu + '" data-key="' + esc(it.k) + '" href="' + href + '"><b>' + esc(num) + '</b></a>';
   }
   /* 从经文返回：把「刚才读的那一格」滚进屏幕，并标出来。
    * 以前相应视图是滚到分区顶部就算完——相应长的（诸天相应 100 多经）会把目标格
@@ -1523,7 +1607,8 @@
         var lo = nums.length ? Math.min.apply(null, nums) : 0;
         var hi = nums.length ? Math.max.apply(null, nums) : 0;
         return '<div class="pickrow-i' + (i === curIdx ? ' cur' : '') + '" data-i="' + i + '">' +
-          '<span class="pn">' + esc(g.name || fallbackName) + '</span>' +
+          '<span class="pn">' + (g.xiu ? '<i class="xiu-dot"></i>' : '') +
+          esc(g.name || fallbackName) + '</span>' +
           '<span class="pc">' + (lo && hi ? (lo === hi ? lo : lo + '–' + hi) + '　' : '') +
           sumCount(g.items) + ' 經</span></div>';
       }).join('');
@@ -1563,7 +1648,10 @@
     var best = secs[currentGroupIndex()];
     if (best) {
       var nm = best.querySelector('.sg-h .sn');
-      if (nm) btn.firstChild.textContent = nm.textContent.replace(/\s+/g, '');
+      // 只取相應名（.sn 里还挂着「七事」小标与誦名，拼进去会粘成一串）
+      if (nm) btn.firstChild.textContent = String(
+        (nm.childNodes[0] && nm.childNodes[0].nodeValue) || nm.textContent
+      ).replace(/\s+/g, '');
     }
   }
 
@@ -1622,6 +1710,8 @@
     if ((m = hash.match(/^#\/k\/([^?]+)(?:\?|$)/))) {
       var back = hash.match(/[?&]back=([a-z]+)/);
       if (back && back[1] === 'dir') return parentOfKey(decodeURIComponent(m[1]));
+      // 从首页「今日一句」的按钮进来的：返回首页，不是目录
+      if (back && back[1] === 'home') return '#/';
       // 从搜索结果点进来的：返回原搜索页，保留关键词、范围与经号范围
       if (back && back[1] === 'search') {
         var qm = hash.match(/[?&]q=([^&]*)/);
@@ -2025,7 +2115,8 @@
 
     paint(
       '<div class="app read" id="readApp">' +
-      '<div class="runhead"><span class="no">' + noLine + '</span></div>' +
+      '<div class="runhead"><span class="no">' + noLine + '</span>' +
+        (isXiuluo(e.k) ? '<span class="xiu-txt">（七事修多羅）</span>' : '') + '</div>' +
       '<div class="pageview"><div class="paged" id="paged">' +
       '<div class="read-head">' +
       '<h1>' + esc(dispTitle) + '</h1>' + alt + xrRef + path +
@@ -2042,10 +2133,11 @@
       '<span class="ab" id="abCopy">複製</span>' +
       '<span class="ab dim" id="abClose">取消</span>' +
       '</div>' +
+      // 经后笔记紧跟正文、放在「對讀」卡片前面：对读默认展开，笔记若排在它后面就很难读到
+      postSection(e.k) +
       (pairs ? '<details class="sec fold" data-fold="xref"><summary><span class="dot"></span>對讀</summary>' +
         '<div class="sec-b">' + pairs + '</div></details>' : '') +
       cmpSec + (paliMode ? '' : paliSec) +
-      postSection(e.k) +
       '</div></div>' +
       '</div>' +
       '<div class="pageind" id="pageInd">1 / 1</div>' +
@@ -3139,8 +3231,8 @@
     app.classList.add(cls);
     setTimeout(function () { app.classList.remove(cls); }, 320);
   }
-  /* 折叠区状态记忆：对读默认展开，巴利／比对默认收起 */
-  var FOLD_DEFAULT = { xref: true, pali: false, cmp: false, xr: true };
+  /* 折叠区状态记忆：对读、经后笔记默认展开，巴利／比对默认收起 */
+  var FOLD_DEFAULT = { xref: true, pali: false, cmp: false, xr: true, post: true };
 
   function bindFolds() {
     Array.prototype.forEach.call(document.querySelectorAll('details[data-fold]'), function (d) {
@@ -3273,15 +3365,19 @@
 
     function refreshBar() {
       var el = document.getElementById('abHl');
+      var noteEl = document.getElementById('abNote');
+      var multi = !!(sel && sel.multi);   // 跨段选择：只留「複製」
+      if (noteEl) noteEl.classList.toggle('dim', multi);
       if (el) {
         var exact = false;
-        if (sel) {
+        if (sel && !multi) {
           exact = hlRanges(e.k, sel.b).some(function (r) {
             return r.s === sel.s && (r.e == null ? -1 : r.e) === sel.e;
           });
         }
         el.textContent = exact ? '取消高亮' : '高亮';
         el.classList.toggle('on', exact);
+        el.classList.toggle('dim', multi);
       }
     }
 
@@ -3315,7 +3411,10 @@
       p.classList.toggle('hasn', !!segNotes(e.k)[b]);
     }
 
-    /* 只取「同一段内」的文字选区 */
+    /* 取阅读页里的文字选区。
+       同一段内：返回原文偏移（s/e），高亮/笔記/複製 都能用。
+       跨段：只给「複製」用（multi=1）——高亮和笔記的载体是单段，跨段不给。
+       跨段文本按单换行拼：WebView 的纯文本序列化会在块边界给两个换行。 */
     function readSelection() {
       var s = window.getSelection && window.getSelection();
       if (!s || s.isCollapsed || !s.rangeCount) return null;
@@ -3323,8 +3422,13 @@
       var bodyEl = document.querySelector('.read-body');
       if (!bodyEl || !bodyEl.contains(r.commonAncestorContainer)) return null;
       var p1 = upToP(r.startContainer), p2 = upToP(r.endContainer);
-      if (!p1 || p1 !== p2) return null;
+      if (!p1 || !p2) return null;
       var b = +p1.getAttribute('data-b');
+      if (p1 !== p2) {
+        var clean = s.toString().replace(/\n\s*\n+/g, '\n').trim();
+        if (!clean) return null;
+        return { b: b, s: 0, e: 0, text: clean, multi: 1, to: +p2.getAttribute('data-b') };
+      }
       var a = toOrigOffset(b, charOffset(p1, r.startContainer, r.startOffset));
       var z = toOrigOffset(b, charOffset(p1, r.endContainer, r.endOffset));
       if (z <= a) return null;
@@ -3624,6 +3728,8 @@
       if (ev.target.closest && ev.target.closest('#actbar')) return;
       // 折叠卡的展开/收起（对读、巴利、比对）是按钮，不该顺便把顶栏菜单唤出来
       if (ev.target.closest && ev.target.closest('summary')) return;
+      // 经后笔记卡里的编辑区、按钮、文字：点它们不该唤出阅读菜单
+      if (ev.target.closest && ev.target.closest('.post-card')) return;
       var menu = window.__readMenu || {};
 
       // 1) 用户注释
@@ -3661,6 +3767,7 @@
     document.getElementById('abClose').addEventListener('click', clearSel);
 
     document.getElementById('abHl').addEventListener('click', function () {
+      if (sel && sel.multi) { toast('高亮只支持同一段'); return; }
       if (sel) {
         var s0 = sel;
         var left = toggleRangeHl(e.k, s0.b, s0.s, s0.e, fpOf(s0.b),
@@ -3678,6 +3785,7 @@
     });
 
     document.getElementById('abNote').addEventListener('click', function () {
+      if (sel && sel.multi) { toast('筆記按整段存，請只選同一段'); return; }
       if (cur == null) return;
       var b = cur;
       // 经内笔记载体始终是整段：即使从词/句选区进来，也按这一段存
@@ -3732,6 +3840,39 @@
     try { document.execCommand('copy'); toast(okMsg); } catch (e) { toast('複製失敗'); }
     ta.remove();
   }
+
+  /* 系统「複製」（长按 → 複製）：Android WebView / Blink 把块级 </p> 边界
+     序列化成**两个**换行，粘到别处每段之间就多一个空行。
+     只动 .read-body 内的选区：连续空行压成一个换行；text/html 保持原样
+     （贴进富文本编辑器仍是一段一段）。2026-12-13 实测见更新日志 6.21。 */
+  document.addEventListener('copy', function (ev) {
+    var s = window.getSelection && window.getSelection();
+    if (!s || !s.rangeCount) return;
+    var bodyEl = document.querySelector('.read-body');
+    var r = s.getRangeAt(0);
+    // 只处理正文：笔记卡每行是 <br>，纯文本本来就是单换行，空行还是用户自己留的，别去压
+    if (!bodyEl || !bodyEl.contains(r.commonAncestorContainer)) return;
+    var cd = ev.clipboardData;
+    if (!cd) return;
+    var raw = s.toString();
+    if (raw.indexOf('\n') < 0) return;          // 单段没有换行，不用管
+    var clean = raw.replace(/\n\s*\n+/g, '\n');
+    try {
+      cd.setData('text/plain', clean);
+      /* html 版也一起换成「一块 + <br>」：正文是 <p> 段落，粘进 QQ／微信等富文本会被
+         当成一段加一段行距，看着就是双换行。跟经后笔记的处理保持一致。 */
+      cd.setData('text/html', '<div>' +
+        clean.split('\n').map(function (ln) { return esc(ln); }).join('<br>') + '</div>');
+    } catch (e) { return; }
+    // 真机上用来确认 ActionMode 的「複製」确实走的是这个 DOM 事件
+    window.__copyProbe = {
+      ts: Date.now(), raw: raw.length, clean: clean.length,
+      blanks: (raw.match(/\n\s*\n/g) || []).length
+    };
+    if (window.__copyProbePersist) {
+      try { localStorage.setItem('ar.copyProbe', JSON.stringify(window.__copyProbe)); } catch (e) { }
+    }
+  });
 
   /* 段笔记编辑弹层 */
   function showNoteEditor(k, b, onDone, excerpt, fpv) {
@@ -3923,20 +4064,32 @@
     });
   }
 
+  /* 笔记每行之间用 <br>，不用 <p>：
+     <p> 在 html 剪贴板里是「段」，粘进微信/QQ 这类富文本常被再加一段行距，看着就是双换行；
+     <br> 是行内换行，html 与纯文本两种剪贴板都只断一行，粘出去跟屏上一致。 */
+  function noteLines(t) {
+    return String(t || '').split('\n').map(function (ln) { return esc(ln); }).join('<br>');
+  }
+
   function postSection(k) {
     var p = getPost(k);
     var inner;
     if (p && p.h) {
-      inner = '<div class="card">' + esc(p.h) + '</div>' +
-        '<div class="ts">' + (p.updated !== p.created ? '最後修改 ' : '寫於 ') +
-        esc(fmtTs(p.updated)) + '</div>';
+      inner = '<div class="ptxt">' + noteLines(p.h) + '</div>';
     } else {
       inner = '<div class="empty" id="postNew">讀完這一經，有什麼想法？<br>' +
         '<b>點此寫下經後筆記</b>　只存在本機，不會上傳。</div>';
     }
-    return '<div class="post"><div class="hd"><span>經後筆記</span>' +
-      (p && p.h ? '<span class="edit" id="postEdit">編輯</span>' : '') +
-      '</div><div id="postBox">' + inner + '</div></div>';
+    // 「編輯」放在展开部分的页脚（时间戳右边）：不占 summary，箭头才能始终靠右。
+    var foot = (p && p.h)
+      ? '<div class="pfoot"><span class="ts">' +
+        (p.updated !== p.created ? '最後修改 ' : '寫於 ') + esc(fmtTs(p.updated)) +
+        '</span><span class="edit" id="postEdit">編輯</span></div>'
+      : '';
+    // 与「對讀 / 巴利語」同一种折叠卡片（data-fold=post，状态与其他折叠区一起记忆）
+    return '<details class="sec fold post-card" data-fold="post">' +
+      '<summary><span class="dot"></span>經後筆記</summary>' +
+      '<div class="sec-b" id="postBox">' + inner + foot + '</div></details>';
   }
 
   function bindPost(k) {
@@ -3972,30 +4125,48 @@
         else putDraft('post', k, null, { h: t.value, ts: Date.now() });
       });
       document.getElementById('postCancel').onclick = function () {
-        box.innerHTML = AR.conv(postInner(k));
-        bindPost(k);
+        rerenderPost();
       };
       var del = document.getElementById('postDel');
       if (del) del.onclick = function () {
         delPost(k);
-        box.innerHTML = AR.conv(postInner(k));
-        bindPost(k);
+        rerenderPost();
         toast('已刪除');
       };
       document.getElementById('postSave').onclick = function () {
         var v = t.value.trim();
         if (!v) { toast('內容為空'); return; }
         savePost(k, v);
-        box.innerHTML = AR.conv(postInner(k));
-        bindPost(k);
+        rerenderPost();          // 保存后整张卡片重画，不必换页才看到
         toast('已儲存');
       };
+    }
+
+    /* 保存 / 删除 / 取消后重画整张「經後筆記」卡片。
+       原来只换 #postBox 的内容，卡片顶栏与页脚（編輯）会丢，得切页才恢复。 */
+    function rerenderPost() {
+      var d = document.querySelector('details[data-fold="post"]');
+      if (!d) return;
+      var wasOpen = d.open;
+      var host = d.parentNode;
+      var tmp = document.createElement('div');
+      tmp.innerHTML = AR.conv(postSection(k));
+      var nd = tmp.firstElementChild;
+      if (!nd) return;
+      nd.open = wasOpen;
+      host.replaceChild(nd, d);
+      bindPost(k);
     }
 
     var nw = document.getElementById('postNew');
     if (nw) nw.onclick = edit;
     var ed = document.getElementById('postEdit');
-    if (ed) ed.onclick = edit;
+    if (ed) ed.onclick = function (ev) {
+      // 「編輯」在折叠卡的 summary 里：不拦掉就会顺手把卡片收起来
+      ev.preventDefault();
+      ev.stopPropagation();
+      edit();
+    };
   }
 
   function postInner(k) {
@@ -4306,6 +4477,22 @@
 
       // 新版本加在最上面，并把 open 移到最新一版；旧版默认收起。
       '<details class="clog" open>' +
+      '<summary><span class="clog-v">1.0.4</span></summary>' +
+      '<ul>' +
+      '<li>首頁「今日一句」出處行末尾新增「讀此經」鏈接，可直接跳到對應經文，返回回到首頁。</li>' +
+      '<li>首頁出處行只留經名與經號，不再顯示正聞本／佛光本對號。</li>' +
+      '<li>複製多段經文不再在每段之間多出空行；操作條「複製」也支持跨段選擇（高亮與筆記仍限同一段）。</li>' +
+      '<li>目錄：相應部／增支部的區間經號正常顯示（如 23.23–33、1.102–109）；經名尾部多餘的括號去掉。</li>' +
+      '<li>長阿含30 顯示「世記經」並歸回第四分；增壹阿含38品正名為「力品」；被截斷的經名補全。</li>' +
+      '<li>較長的經名在兩列目錄裡不再被壓掉第二行（如 SN.24.18）。</li>' +
+      '<li>雜阿含相應視圖改按起始經號排序。</li>' +
+      '<li>經後筆記移到「對讀」卡片之前，改成與對讀同款的卡片，可展開收起（默認展開，狀態會記住），讀完經先看到自己的筆記。</li>' +
+      '<li>全文引用精簡：不再帶正聞本／佛光本對號，末尾也不再重複書名、經號與譯者。</li>' +
+      '<li>新增「七事修多羅」標記：目錄格子右上角一個半透明小三角，相應標題與閱讀頁經號後註明「（七事修多羅）」，選擇相應選單裡帶一個小圓點。</li>' +
+      '</ul>' +
+      '</details>' +
+
+      '<details class="clog">' +
       '<summary><span class="clog-v">1.0.3</span></summary>' +
       '<ul>' +
       '<li>左右翻頁進下一經不再多出空白頁；切換翻頁模式後橫滑不會同時跳經；字號、行距改變會重算頁數。</li>' +

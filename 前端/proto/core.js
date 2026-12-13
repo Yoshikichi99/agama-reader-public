@@ -544,12 +544,15 @@ var AR = (function () {
 
   /* ---------- 引用导出 ---------- */
 
+  /* 全文引用：一行「大正经名 · 经号」+ 正文。
+     不带异本号（正聞本／佛光本）——那是本机对照用的，粘出去只是噪声；
+     末尾也不再重复书名与译者（与开头重复）。 */
   function quote(entry, blocks) {
     var h = entry.h || {};
-    var head = (h.nm || entry.k) + (h.alt && h.alt.length ? '（' + h.alt.join('／') + '）' : '');
+    var nm = h.nm || entry.k;
+    var head = nm.indexOf(entry.k) >= 0 ? nm : nm + ' · ' + entry.k;
     var body = blocks.map(function (b) { return b.t; }).join('\n');
-    return head + '\n' + body + '\n\n——《' + (h.nm || entry.k) + '》' + entry.k +
-      (h.tr ? '（' + h.tr + '）' : '');
+    return head + '\n' + body;
   }
 
   /* ---------- 目录辅助 ---------- */
